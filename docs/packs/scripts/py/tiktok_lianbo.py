@@ -390,7 +390,7 @@ class Spider(BaseSpider):
             "support_mime": "video/mp4",
             "url": play_url,
         }
-        return json.dumps(body, ensure_ascii=False)
+        return body
 
     def searchContent(self, key, quick=False, pg=1):
         return {"page": 1, "pagecount": 1, "limit": 0, "total": 0, "list": []}

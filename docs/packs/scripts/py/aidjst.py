@@ -9,6 +9,7 @@
 m3u8结构: 无，纯图片站
 """
 import re
+import html
 import urllib.request
 import urllib.parse
 import ssl
@@ -177,6 +178,8 @@ class Spider(BaseSpider):
                 img = img.strip()
                 if not img or img in seen:
                     continue
+                # 源站 src 里 & 写成 &#038;，不解码会被 host 层 # 集分隔符切断
+                img = html.unescape(img)
                 if any(k in img.lower() for k in bad_keywords):
                     continue
                 if img.startswith("//"):

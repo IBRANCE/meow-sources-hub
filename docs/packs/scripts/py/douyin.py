@@ -616,6 +616,8 @@ class Spider(_B):
 
     def playerContent(self, flag, id, vipFlags):
         url = id
+        # 源站详情页把 & 转义成 &amp;，不解码网关直接 400
+        url = url.replace("&amp;", "&")
         if url.startswith("/"):
             url = f"{self.host}{url}"
         return {
