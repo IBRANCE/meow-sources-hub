@@ -8,7 +8,10 @@
  *
  * 网盘蜘蛛源约定：
  *   - vod_remarks 以 "☁️" 开头 → 标识为网盘资源，激活网盘UI
- *   - detailContent 的 vod_play_url 返回 JSON 数组 [{"url":"网盘链接","name":"网盘名"}]
+ *   - detailContent 的 vod_play_url 写宿主方言「名$url#名$url」（多线路用 $$$ 分组）：
+ *     宿主 parsePlayLines 只认这一种，vbox/iOS 的 JSON 数组 [{"url":..,"name":..}]
+ *     会被整串当成一集 url，播放档取不到链接（实测 2026-12-17 源探测）
+ *   - 播放参数按 vbox 序 (vodId=集id=网盘链接, 线路名, 集id)，ext 声明 {"playArgOrder":"vbox"}
  *   - vod_id 编码格式: {item_id}|||{pan_url}|||{pan_type_name}
  */
 
@@ -78,6 +81,13 @@ var spider = {
             if (url.indexOf('uc.cn') !== -1 || url.indexOf('ucloud.cn') !== -1) return 'UC网盘';
             if (url.indexOf('123pan.com') !== -1 || url.indexOf('123.cn') !== -1) return '123网盘';
             return '网盘';
+        }
+
+        // 本站返回的都是网盘分享页，http(s) 一律当可播链接——比逐个域名白名单稳，
+        // 出现新网盘类型时不会漏。
+        function isPanUrl(url) {
+            if (!url) return false;
+            return url.indexOf('http://') === 0 || url.indexOf('https://') === 0;
         }
 
         // 编码 vod_id: {item_id}|||{pan_url}|||{pan_type_name}
@@ -213,7 +223,7 @@ var spider = {
         // ===================== 详情内容 =====================
         // 网盘蜘蛛源约定：
         //   vod_remarks 以 "☁️" 开头 → 标识为网盘资源
-        //   vod_play_url 返回 JSON 数组 [{"url":"网盘链接","name":"网盘名"}]
+        //   vod_play_url 用宿主方言「名$url」；名 = 网盘类型名，url = 网盘分享链接
 
         function detailContent(ids) {
             var result = { list: [] };
@@ -223,7 +233,8 @@ var spider = {
                 return result;
             }
 
-            var id = String(ids);
+            // drpy worker 传进来的恒为数组（ids.map(String)），取首个
+            var id = String(Array.isArray(ids) ? (ids[0] || '') : ids);
             print('>>> duanjutv detailContent: id=' + id.substring(0, 80));
 
             var decoded = decodeVodId(id);
@@ -236,7 +247,8 @@ var spider = {
                     vod_pic: '',
                     vod_remarks: '☁️' + decoded.panTypeName,
                     vod_play_from: '奇点搜索',
-                    vod_play_url: JSON.stringify([{ url: decoded.panUrl, name: decoded.panTypeName }])
+                    // 宿主契约：parsePlayLines 只认 名$url#名$url（$$$ 分组），不认 JSON 数组
+                    vod_play_url: decoded.panTypeName + '$' + decoded.panUrl
                 });
                 print('>>> duanjutv detailContent SUCCESS: ' + decoded.panUrl.substring(0, 60));
             } else {
@@ -248,7 +260,8 @@ var spider = {
                     vod_pic: '',
                     vod_remarks: '☁️网盘',
                     vod_play_from: '奇点搜索',
-                    vod_play_url: JSON.stringify([{ url: '', name: '网盘资源' }])
+                    // 没有可播链接就留空：给「名$」会造出一集 url 为空、点开必报错的假剧集
+                    vod_play_url: ''
                 });
             }
 
@@ -256,25 +269,35 @@ var spider = {
         }
 
         // ===================== 播放内容 =====================
-        // 保留作为播放降级路径
+        // vbox 参数序下 drpy 传 (vodId, flag, vodId)，其中 vodId 就是宿主从
+        // 「名$url」里解出来的集 id（即网盘链接本身）；标准序时链接在第 3 参。
 
         function playerContent(vodId, flag, url) {
-            print('>>> duanjutv playerContent: vodId=' + vodId.substring(0, 40));
+            var rawId = String(vodId || '');
+            print('>>> duanjutv playerContent: vodId=' + rawId.substring(0, 40));
 
-            var decoded = decodeVodId(vodId);
-            if (decoded.panUrl) {
+            if (isPanUrl(rawId)) {
                 return {
                     parse: 0,
-                    url: decoded.panUrl,
+                    url: rawId,
                     header: { 'User-Agent': UA }
                 };
             }
 
-            // 如果 url 参数本身是网盘链接，直接使用
-            if (url && (url.indexOf('pan.') !== -1 || url.indexOf('115.com') !== -1 || url.indexOf('drive.uc') !== -1)) {
+            if (url && isPanUrl(String(url))) {
                 return {
                     parse: 0,
-                    url: url,
+                    url: String(url),
+                    header: { 'User-Agent': UA }
+                };
+            }
+
+            // 兼容直接拿 detail 的 vod_id 调播放的情况
+            var decoded = decodeVodId(rawId);
+            if (decoded.panUrl) {
+                return {
+                    parse: 0,
+                    url: decoded.panUrl,
                     header: { 'User-Agent': UA }
                 };
             }
