@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""统计聚合仓内容，更新 README 统计块 + 生成 docs/index.html（Pages 面板）。
+
+统计口径：
+  - 源仓：docs/config.all.json 的 urls 数量
+  - 点播站：docs/packs/*/config.all.json 的 sites 数量（fatcat 为外部挂载，不计入）
+  - 直播频道：docs/live.m3u 的频道行（非 # 开头）
+  - 实测可用：docs/health.json（scripts/probe.py 本地生成；没有就省略该行）
+"""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+README = ROOT / "README.md"
+DOCS = ROOT / "docs"
+WEB = ROOT / "web" / "index.html"
+START = "<!-- STATS:START -->"
+END = "<!-- STATS:END -->"
+NL = chr(10)
+
+
+def count_sites(path: Path) -> int:
+    try:
+        d = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return 0
+    sites = d.get("sites")
+    if isinstance(sites, list):
+        return len(sites)
+    urls = d.get("urls")
+    if isinstance(urls, list):
+        return len(urls)
+    return 0
+
+
+def count_live_channels() -> int:
+    total = 0
+    # live 是 live.m3u 的短路径副本，内容相同，只数一个避免重复
+    for f in (DOCS / "live.m3u", DOCS / "live.txt"):
+        if not f.exists():
+            continue
+        for line in f.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                total += 1
+    return total
+
+
+def health_line() -> str:
+    hp = DOCS / "health.json"
+    if not hp.exists():
+        return ""
+    try:
+        h = json.loads(hp.read_text(encoding="utf-8"))
+    except Exception:
+        return ""
+    if not h.get("total"):
+        return ""
+    parts = []
+    for k, v in (h.get("packs") or {}).items():
+        parts.append(k + " " + str(v.get("usable")) + "/" + str(v.get("total")))
+    detail = ("（" + " · ".join(parts) + "）") if parts else ""
+    return ("| 实测可用（直连+Park） | " + str(h["usable"]) + "/" + str(h["total"]) + detail
+            + " · " + str(h.get("probed_at", ""))[:10] + " |" + NL)
+
+
+def main() -> int:
+    root_cfg = json.loads((DOCS / "config.all.json").read_text(encoding="utf-8"))
+    depot_count = len(root_cfg.get("urls", []))
+
+    packs = []
+    for cfg in sorted((DOCS / "packs").glob("*/config.all.json")):
+        packs.append((cfg.parent.name, count_sites(cfg)))
+
+    vod_sites = sum(n for name, n in packs if name != "fatcat")
+    live_channels = count_live_channels()
+
+    block = START + NL
+    block += "| 指标 | 数量 |" + NL
+    block += "|---|---|" + NL
+    block += "| 源仓（多仓索引） | " + str(depot_count) + " |" + NL
+    block += "| 点播站（各子仓合计） | " + str(vod_sites) + " |" + NL
+    block += health_line()
+    block += "| 直播频道 | " + str(live_channels) + " |" + NL
+    block += NL + "子仓明细：" + NL
+    # 排序：外部肥猫双仓置顶 → 按站点数降序；18no（2 站）自然落在最下
+    for name in ('肥猫单仓', '肥猫多仓'):
+        block += "- `" + name + "`：外部源" + NL
+    for name, n in sorted(packs, key=lambda x: -x[1]):
+        # fatcat 仓在聚合索引里只是"肥猫单仓"外部挂载的占位（1 条），
+        # 明细已在顶部列出，这里跳过避免重复
+        if name == 'fatcat':
+            continue
+        block += "- `" + name + "`：" + str(n) + " 条" + NL
+    block += END
+
+    text = README.read_text(encoding="utf-8")
+    if START not in text or END not in text:
+        print("[ERROR] README 缺少 STATS 标记", flush=True)
+        return 1
+    new = re.sub(re.escape(START) + r".*?" + re.escape(END), block, text, flags=re.S)
+    if new != text:
+        README.write_bytes(new.encode("utf-8"))
+        print("[OK] README 统计块已更新")
+    else:
+        print("[OK] README 统计无变化")
+
+    if WEB.exists():
+        html = WEB.read_text(encoding="utf-8")
+        html = re.sub(r'(id="s-live">)\d+(<)', r'\g<1>' + str(live_channels) + r'\g<2>', html)
+        html = re.sub(r'(id="s-vod">)\d+(<)', r'\g<1>' + str(vod_sites) + r'\g<2>', html)
+        html = re.sub(r'(id="s-repos">)\d+(<)', r'\g<1>' + str(depot_count) + r'\g<2>', html)
+        DOCS.mkdir(exist_ok=True)
+        out = DOCS / "index.html"
+        if not out.exists() or out.read_text(encoding="utf-8") != html:
+            out.write_text(html, encoding="utf-8")
+            print("[OK] docs/index.html 已生成")
+        else:
+            print("[OK] docs/index.html 无变化")
+    else:
+        print("[WARN] web/index.html 模板不存在，跳过面板生成")
+
+    print("[STATS] 源仓=" + str(depot_count) + " 点播站=" + str(vod_sites) + " 直播=" + str(live_channels))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

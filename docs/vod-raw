@@ -1,0 +1,37 @@
+{
+  "urls": [
+    {
+      "name": "肥猫单仓",
+      "url": "https://xn--z7x900a.net/"
+    },
+    {
+      "name": "肥猫多仓",
+      "url": "https://6296.kstore.vip/%E5%A4%9A%E4%BB%93"
+    },
+    {
+      "name": "脚本源",
+      "url": "https://IBRANCE.github.io/meow-sources-hub/packs/scripts/config.all.json"
+    },
+    {
+      "name": "aiwex",
+      "url": "https://IBRANCE.github.io/meow-sources-hub/packs/aiwex/config.all.json"
+    },
+    {
+      "name": "Park源",
+      "url": "https://raw.githubusercontent.com/IBRANCE/meow-sources-hub/main/docs/packs/park/config.all.json"
+    },
+    {
+      "name": "LunaTV源",
+      "url": "https://raw.githubusercontent.com/IBRANCE/meow-sources-hub/main/docs/packs/lunatv/config.all.json"
+    },
+    {
+      "name": "Fndepot来源",
+      "url": "https://IBRANCE.github.io/meow-sources-hub/packs/fndepot/config.all.json"
+    },
+    {
+      "name": "18no",
+      "url": "https://IBRANCE.github.io/meow-sources-hub/packs/18no/config.all.json"
+    }
+  ],
+  "notes": "聚合源 hub：LunaTV源/Park源为每日自动同步的子仓，肥猫单仓/肥猫多仓为外部源直接挂载（肥猫单仓走 HTTPS 直连，避开 http→https 跳转；多仓路径需 URL 编码）。读取会列出全部仓并探测，导入时选一个仓，同一时刻一个仓生效。直播源见 /live（占位）"
+}
